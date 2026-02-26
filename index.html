@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Convertisseur PDF vers CBZ - Batch Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        .drop-zone { border: 2px dashed #cbd5e1; transition: all 0.2s ease; }
+        .drop-zone.active { border-color: #3b82f6; background-color: #eff6ff; }
+        .progress-bar-inner { transition: width 0.3s ease; }
+        .custom-select { 
+            appearance: none; 
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2364748b'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E"); 
+            background-repeat: no-repeat; 
+            background-position: right 0.5rem center; 
+            background-size: 1em; 
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8 font-sans text-slate-900">
+
+    <div class="max-w-4xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-black tracking-tight italic">PDF <span class="text-blue-600 text-4xl">→</span> CBZ</h1>
+            <p class="text-slate-500 mt-2 font-medium italic underline decoration-blue-200 decoration-2">Mode Batch avec réglages DPI avancés</p>
+        </header>
+
+        <main class="space-y-6">
+            <!-- Zone de dépôt -->
+            <div id="dropZone" class="drop-zone rounded-3xl p-10 text-center cursor-pointer bg-white shadow-sm hover:shadow-md border-2 border-slate-200">
+                <input type="file" id="fileInput" class="hidden" accept="application/pdf" multiple>
+                <div class="flex flex-col items-center">
+                    <div class="bg-blue-50 p-4 rounded-2xl mb-4">
+                        <svg class="w-8 h-8 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+                    </div>
+                    <p class="text-lg font-bold">Sélectionner vos fichiers PDF</p>
+                    <p class="text-xs text-slate-400 mt-1 uppercase tracking-widest font-bold">La détection DPI se lancera à l'import</p>
+                </div>
+            </div>
+
+            <!-- Liste des fichiers -->
+            <div id="batchContainer" class="hidden space-y-4">
+                <div class="flex items-center justify-between px-2 bg-slate-200/50 p-3 rounded-xl">
+                    <div class="flex flex-col">
+                        <h2 class="text-xs font-black text-slate-500 uppercase tracking-widest">File d'attente</h2>
+                        <span id="queueCount" class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">0 prêt(s)</span>
+                    </div>
+                    <button id="startBatchBtn" class="bg-slate-800 hover:bg-blue-600 text-white px-8 py-2.5 rounded-xl font-bold text-sm transition shadow-lg disabled:opacity-30">
+                        Convertir toute la liste
+                    </button>
+                </div>
+                
+                <div id="fileList" class="grid grid-cols-1 gap-3"></div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Template de carte de fichier -->
+    <template id="fileTemplate">
+        <div class="file-card bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center gap-4 flex-1">
+                <div class="status-icon bg-slate-50 p-3 rounded-xl text-slate-400 border border-slate-100">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <h3 class="fileName text-sm font-bold truncate pr-4 text-slate-800">Nom.pdf</h3>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="statusBadge text-[9px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-400 uppercase tracking-tighter transition-colors">Analyse...</span>
+                        <span class="dpiLabel text-[10px] font-mono text-slate-400 italic">...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Réglages individuels -->
+            <div class="settingsArea flex items-center gap-3">
+                <div class="flex flex-col gap-1">
+                    <label class="text-[9px] font-black text-slate-400 uppercase ml-1">Choix DPI</label>
+                    <select class="dpiSelect custom-select bg-slate-50 border border-slate-200 rounded-lg py-1.5 pl-2 pr-8 text-[11px] font-bold text-slate-600 outline-none focus:border-blue-400"></select>
+                </div>
+                <div class="downloadBox hidden">
+                    <a class="downloadBtn bg-green-500 hover:bg-green-600 text-white p-2.5 rounded-xl transition shadow-sm inline-flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Progression -->
+            <div class="progressBox hidden w-full md:w-32">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="progressPercent text-[10px] font-black text-blue-600">0%</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                    <div class="progressBarInner bg-blue-600 h-full w-0 progress-bar-inner"></div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        const pdfjsLib = window['pdfjs-dist/build/pdf'];
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const fileList = document.getElementById('fileList');
+        const batchContainer = document.getElementById('batchContainer');
+        const startBatchBtn = document.getElementById('startBatchBtn');
+        const queueCount = document.getElementById('queueCount');
+        const fileTemplate = document.getElementById('fileTemplate');
+
+        let queue = [];
+        let isProcessing = false;
+
+        dropZone.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => { if (e.target.files.length) handleFiles(Array.from(e.target.files)); };
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('active'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('active');
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('active');
+            if (e.dataTransfer.files.length) handleFiles(Array.from(e.dataTransfer.files));
+        };
+
+        async function handleFiles(files) {
+            batchContainer.classList.remove('hidden');
+            for (const file of files) {
+                if (file.type !== 'application/pdf') continue;
+                const id = Math.random().toString(36).substr(2, 9);
+                const fileObj = { id, file, status: 'scanning', suggestedScale: 1.0, finalScale: 1.0, dom: null };
+                
+                const clone = fileTemplate.content.cloneNode(true);
+                const card = clone.querySelector('.file-card');
+                card.querySelector('.fileName').innerText = file.name;
+                
+                fileObj.dom = card;
+                fileList.appendChild(card);
+                queue.push(fileObj);
+                runScan(fileObj);
+            }
+            updateQueueStatus();
+        }
+
+        async function runScan(fileObj) {
+            const card = fileObj.dom;
+            try {
+                const data = await fileObj.file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({data: data}).promise;
+                const page = await pdf.getPage(1);
+                const viewport = page.getViewport({ scale: 1.0 });
+                const width = viewport.width;
+                
+                let idealScale = 1600 / width;
+                fileObj.suggestedScale = idealScale <= 1.0 ? 1.0 : parseFloat(idealScale.toFixed(2));
+                fileObj.finalScale = fileObj.suggestedScale;
+                const estimatedDpi = Math.round(fileObj.finalScale * 72);
+
+                card.querySelector('.dpiLabel').innerText = `${Math.round(width)}pts | ~${estimatedDpi} DPI`;
+                card.querySelector('.statusBadge').innerText = "Prêt";
+                card.querySelector('.statusBadge').classList.replace('text-slate-400', 'text-blue-500');
+                
+                const select = card.querySelector('.dpiSelect');
+                const options = [
+                    { val: fileObj.suggestedScale, text: `Auto (${fileObj.suggestedScale}x)` },
+                    { val: 1.0, text: "72 DPI (Natif)" },
+                    { val: 1.5, text: "108 DPI (Moyen)" },
+                    { val: 2.0, text: "144 DPI (Haut)" },
+                    { val: 2.5, text: "180 DPI (Très Haut)" },
+                    { val: 3.0, text: "216 DPI (Ultra)" }
+                ];
+                
+                options.forEach(opt => {
+                    const el = document.createElement('option');
+                    el.value = opt.val; 
+                    el.innerText = opt.text;
+                    if (opt.val == fileObj.suggestedScale) el.selected = true;
+                    select.appendChild(el);
+                });
+
+                select.onchange = (e) => { fileObj.finalScale = parseFloat(e.target.value); };
+                fileObj.status = 'ready';
+                updateQueueStatus();
+            } catch (err) {
+                fileObj.status = 'error';
+                card.querySelector('.statusBadge').innerText = "Erreur";
+            }
+        }
+
+        function updateQueueStatus() {
+            const readyCount = queue.filter(f => f.status === 'ready').length;
+            queueCount.innerText = `${readyCount} prêt(s)`;
+            startBatchBtn.disabled = readyCount === 0 || isProcessing;
+        }
+
+        startBatchBtn.onclick = async () => {
+            if (isProcessing) return;
+            isProcessing = true;
+            startBatchBtn.disabled = true;
+            startBatchBtn.innerText = "Traitement...";
+
+            for (let fileObj of queue) {
+                if (fileObj.status !== 'ready') continue;
+                await processFile(fileObj);
+            }
+            isProcessing = false;
+            startBatchBtn.innerText = "Tout est terminé";
+        };
+
+        async function processFile(fileObj) {
+            fileObj.status = 'processing';
+            const card = fileObj.dom;
+            card.querySelector('.statusBadge').innerText = "En cours";
+            card.querySelector('.statusBadge').classList.replace('text-blue-500', 'text-orange-500');
+            card.querySelector('.settingsArea').classList.add('hidden');
+            card.querySelector('.progressBox').classList.remove('hidden');
+
+            try {
+                const data = await fileObj.file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({data: data}).promise;
+                const zip = new JSZip();
+
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const viewport = page.getViewport({ scale: fileObj.finalScale });
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d', { alpha: false });
+                    canvas.width = viewport.width; canvas.height = viewport.height;
+                    
+                    await page.render({ canvasContext: ctx, viewport }).promise;
+                    
+                    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+                    zip.file(`p${i.toString().padStart(4, '0')}.jpg`, blob);
+                    
+                    const p = Math.round((i / pdf.numPages) * 100);
+                    card.querySelector('.progressBarInner').style.width = p + '%';
+                    card.querySelector('.progressPercent').innerText = p + '%';
+                    canvas.width = 0; canvas.height = 0;
+                }
+
+                // FIX EXTENSION : Blob générique + Type inconnu (octet-stream) pour .CBZ
+                const zipBlob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+                const blobUrl = URL.createObjectURL(new Blob([zipBlob], { type: 'application/octet-stream' }));
+                const finalName = fileObj.file.name.replace(/\.[^/.]+$/, "") + ".cbz";
+
+                card.querySelector('.progressBox').classList.add('hidden');
+                card.querySelector('.settingsArea').classList.remove('hidden');
+                card.querySelector('.dpiSelect').classList.add('hidden');
+                card.querySelector('.downloadBox').classList.remove('hidden');
+                
+                const dBtn = card.querySelector('.downloadBtn');
+                dBtn.href = blobUrl;
+                dBtn.download = finalName;
+                
+                card.querySelector('.statusBadge').innerText = "Terminé";
+                card.querySelector('.statusBadge').classList.replace('text-orange-500', 'text-green-600');
+                card.querySelector('.status-icon').classList.replace('text-slate-400', 'text-green-500');
+                card.querySelector('.status-icon').innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>`;
+
+                fileObj.status = 'done';
+            } catch (err) {
+                fileObj.status = 'error';
+                card.querySelector('.statusBadge').innerText = "Échec";
+            }
+        }
+    </script>
+</body>
+</html>
+
